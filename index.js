@@ -492,17 +492,44 @@ function buildStartupSnapshot(cfg) {
 }
 
 /** 监听 agent/created、agent/disposed：每个新会话注入一次快照（返回非空文本才记「给过」，
- *  工作区/数据没就绪时留着下次再试）。注册到 agent.ctx 的 effect 自己另存 disposer
- *  （键 sessionId）——别人 dispose agent.ctx 不代表这张表干净了。 */
+ *  工作区/数据没就绪时留着下次再试），并按会话注册常驻提示。
+ *  两个 systemPrompt 段都挂在 **agent 作用域**（root 上没有 systemPrompt 服务——
+ *  真宿主实测 `cannot get property "systemPrompt" without inject`，报告 §7.3）。
+ *  注册到 agent.ctx 的 effect 自己另存 disposer（键 sessionId，数组）——别人 dispose
+ *  agent.ctx 不代表这张表干净了。 */
 function watchAgentsForInjection(root, { cfg, log, buildSnapshot }) {
   if (typeof root.on !== 'function') { log('宿主 ctx 没有 .on，跳过开场注入监听'); return null }
   const injected = new Set()
-  const perSession = new Map()
+  const perSession = new Map() // sid → [disposer, …]：常驻提示 + 一次性快照，同生命周期
+  const track = (sid, d) => {
+    if (typeof d !== 'function') return
+    const arr = perSession.get(sid) ?? []
+    arr.push(d)
+    perSession.set(sid, arr)
+  }
+  const fixed = [
+    '【这台机器的现状工具】只读、无副作用，随时可调：',
+    '- 话题里出现 端口/服务/没起来/磁盘/空间/C 盘/token/会话/重启 → 先调 env_doctor，别凭印象说',
+    '- 话题里出现 卡/任务/待办/进度/哪张没做完/谁卡住 → 先调 task_board',
+    '- 用户只是聊天、打招呼、问概念 → 不要调',
+    '- 一次回答里同一工具最多调一次，结论要带上实测数字（UNKNOWN 就写 UNKNOWN 和原因）',
+    '用户也可以直接打 /env、/board 自己看，不经过你。',
+  ].join('\n')
   const offCreated = root.on('agent/created', (payload) => {
     try {
       const agent = payload?.agent
       const sid = String(agent?.id ?? '')
       if (!sid || typeof agent?.ctx?.effect !== 'function') return
+      // 常驻提示（每轮都在）：agent 作用域注册，有自证日志
+      const hintDispose = agent.ctx.effect(() => agent.ctx.systemPrompt.context({
+        name: 'env-doctor:tool-hints',
+        order: 910,
+        interpolate: false,
+        text: () => fixed,
+      }), `env-doctor.hints.${sid}`)
+      track(sid, hintDispose)
+      log(`hints registered session=${sid}`)
+      // 一次性快照注入
       const dispose = agent.ctx.effect(() => agent.ctx.systemPrompt.context({
         name: 'env-doctor:snapshot',
         order: cfg.autoInjectOrder,
@@ -522,13 +549,13 @@ function watchAgentsForInjection(root, { cfg, log, buildSnapshot }) {
           }
         },
       }), `env-doctor.inject.${sid}`)
-      if (typeof dispose === 'function') perSession.set(sid, dispose)
+      track(sid, dispose)
     } catch (e) { log(`agent/created 处理失败：${e?.message ?? e}`) }
   })
   const offDisposed = root.on('agent/disposed', (payload) => {
     try {
       const sid = String(payload?.agent?.id ?? '')
-      perSession.get(sid)?.()
+      for (const d of perSession.get(sid) ?? []) { try { d?.() } catch { /* 忽略 */ } }
       perSession.delete(sid)
       injected.delete(sid)
     } catch { /* 清理失败不影响主流程 */ }
@@ -536,35 +563,10 @@ function watchAgentsForInjection(root, { cfg, log, buildSnapshot }) {
   return () => {
     try { if (typeof offCreated === 'function') offCreated() } catch { /* 忽略 */ }
     try { if (typeof offDisposed === 'function') offDisposed() } catch { /* 忽略 */ }
-    for (const d of perSession.values()) { try { d?.() } catch { /* 忽略 */ } }
+    for (const arr of perSession.values()) { for (const d of arr) { try { d?.() } catch { /* 忽略 */ } } }
     perSession.clear()
     injected.clear()
   }
-}
-
-/** 常驻提示：告诉模型什么时候主动调工具（每轮都在，区别于一次性注入）。
- *  systemPrompt.section() 的完整参数未实测——按任务卡 §2.3 的指示退回已验证的
- *  context() 形式（静态文本等价，代价是每轮占那点 token）。 */
-function registerToolHintsPrompt(root, { log }) {
-  try {
-    const sp = root.systemPrompt
-    if (!sp || typeof sp.context !== 'function') { log('宿主没有 systemPrompt.context，跳过常驻提示'); return null }
-    const fixed = [
-      '【这台机器的现状工具】只读、无副作用，随时可调：',
-      '- 话题里出现 端口/服务/没起来/磁盘/空间/C 盘/token/会话/重启 → 先调 env_doctor，别凭印象说',
-      '- 话题里出现 卡/任务/待办/进度/哪张没做完/谁卡住 → 先调 task_board',
-      '- 用户只是聊天、打招呼、问概念 → 不要调',
-      '- 一次回答里同一工具最多调一次，结论要带上实测数字（UNKNOWN 就写 UNKNOWN 和原因）',
-      '用户也可以直接打 /env、/board 自己看，不经过你。',
-    ].join('\n')
-    const dispose = sp.context({
-      name: 'env-doctor:tool-hints',
-      order: 910,
-      interpolate: false,
-      text: () => fixed,
-    })
-    return typeof dispose === 'function' ? dispose : null
-  } catch (e) { log(`常驻提示注册失败：${e?.message ?? e}`); return null }
 }
 
 /* ───────────── 插件入口 ───────────── */
@@ -614,8 +616,6 @@ export function apply(root, config = {}) {
     else log('没注册命令：宿主没有 commands 服务')
     const watch = watchAgentsForInjection(root, { cfg, log, buildSnapshot: () => buildStartupSnapshot(cfg) })
     if (watch) disposers.push(watch)
-    const hints = registerToolHintsPrompt(root, { log })
-    if (hints) disposers.push(hints)
   } catch (e) { log(`apply 失败（已吞掉，功能可能不全）：${e?.message ?? e}`) }
   return () => { for (const d of disposers.reverse()) { try { d?.() } catch { /* 忽略 */ } } }
 }
