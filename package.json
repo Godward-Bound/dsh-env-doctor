@@ -1,18 +1,34 @@
 {
     "name":  "dsh-env-doctor",
-    "version":  "0.2.1",
+    "version":  "0.3.0",
     "type":  "module",
     "exports":  {
                     ".":  "./index.js",
+                    "./client":  "./client.js",
                     "./locale/*.json":  "./locale/*.json"
                 },
+    "peerDependencies":  {
+                             "@deepseek-ai/schemastery":  ">=3.18.1"
+                         },
+    "peerDependenciesMeta":  {
+                                 "@deepseek-ai/schemastery":  {
+                                                                  "optional":  true
+                                                              }
+                             },
     "dsh":  {
                 "bundle":  {
                                "patch":  "./cordis.patch.yml"
+                           },
+                "client":  {
+                               "platform":  "web",
+                               "inject":  [
+                                              "@deepseek-ai/dsh-client-ui-slots",
+                                              "@deepseek-ai/dsh-client-locale"
+                                          ]
                            }
             },
     "license":  "MIT",
-    "description":  "Env doctor for DSH: one call reports listening ports (PID, process name, start time), disk free, and how much space DSH dsh-* snapshot folders waste under Temp. Read-only, zero dependencies, no network.",
+    "description":  "Env doctor for DSH: one call reports listening ports (PID, process name, start time), disk free, how much space DSH dsh-* snapshot folders waste under Temp, and the current session cost. Adds a /env slash command, a once-per-session snapshot and a model-free \"Env doctor\" panel in the sidebar. Read-only, zero dependencies, no network.",
     "repository":  {
                        "type":  "git",
                        "url":  "git+https://github.com/Godward-Bound/dsh-env-doctor.git"
@@ -24,13 +40,18 @@
                      "windows",
                      "ports",
                      "disk-usage",
-                     "diagnostics"
+                     "diagnostics",
+                     "env-doctor",
+                     "slash-command",
+                     "sidebar-panel"
                  ],
     "engines":  {
-                    "node":  ">=18.15.0"
+                    "node":  ">=18.15.0",
+                    "dsh":  ">=0.2.2-rc.1 <0.5.0-0"
                 },
     "files":  [
                   "index.js",
+                  "client.js",
                   "lib/*.js",
                   "cordis.patch.yml",
                   "locale/*.json",

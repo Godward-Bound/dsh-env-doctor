@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Env doctor",
-    "description": "One call to check this machine: resident ports, disk space, DSH snapshot usage and current session cost. Adds a /env slash command (zero tokens) and a once-per-session startup snapshot.",
+    "description": "One call to check this machine: resident ports, disk space, DSH snapshot usage and current session cost. Adds a /env slash command (zero tokens), a once-per-session startup snapshot, and a model-free \"Env doctor\" panel in the left navigation with one-click checks.",
     "detail": "docs/DETAIL.md"
   }
 }
