@@ -69,6 +69,7 @@
 - 活端口行绿色、警告/UNKNOWN/失败行琥珀色；加载中按钮全禁用；慢的旧响应晚到会被丢弃（序号计数），不会覆盖新结果。
 - 客户端中途关掉页面 → 路由这边 `AbortController` 跟着中止扫描，不空跑。
 - headless / 老宿主没有 `webServer` 服务时路由安静跳过（日志一行），工具与 `/env` 不受影响。
+- 客户端脚本用 `window.__ModuleLoader__.load({ id, factory })` 自注册，**`id` 必须是包名**（0.4 的 client-modules 拿 `package.json` 的 `name` 去查已注册的 factory；对不上只在浏览器控制台抛 `loaded without registering`，宿主那头毫无异样）。本机 `link:` 装在 `@local/dsh-env-doctor` 下，发布版由 `sync.ps1` 去掉 `@local/`，`exports.name` 跟着同一个值走。v0.3.1 修的就是这个——v0.3.0 写成短名 `dsh-env-doctor`，面板在桌面端不出现。
 
 ## 斜杠命令与开场注入
 

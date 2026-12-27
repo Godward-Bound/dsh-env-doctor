@@ -1,15 +1,22 @@
 /**
  * dsh-env-doctor —— 浏览器半边：左侧导航的「环境体检」页
  *
- * 约定（照 dsh-yubagu / dsh-research 的写法，不打包、零依赖）：
+ * 约定（0.4 实测：照 dsh-see-now 的写法，不打包、零依赖）：
  *   1. 自注册脚本：window.__ModuleLoader__.load({ id, factory })；factory 里 require('react')
- *   2. 进主导航靠 slots.inject('main') 注册页面、slots.inject('sidebar.panellist') 注册图标，
+ *   2. **id 必须是包名，不是短名**：0.4 的 client-modules 拿包名去查已注册的 factory，对不上就
+ *      只往浏览器控制台抛 `loaded without registering "<包名>"`，宿主那头毫无异样、页面就是不出。
+ *      本机 link 装在 @local/ 下所以包名是 @local/dsh-env-doctor；发布版由 sync.ps1 去掉 @local/，
+ *      两边的 id / exports.name 都跟着 package.json 的 name 走。
+ *   3. 进主导航靠 slots.inject('main') 注册页面、slots.inject('sidebar.panellist') 注册图标，
  *      两者的 id 相同，宿主点图标就打开那一页
- *   3. 宿主那边开 GET /dsh-env-doctor/report，这一页只做 fetch——不经过模型、不花 token
+ *   4. 宿主那边开 GET /dsh-env-doctor/report，这一页只做 fetch——不经过模型、不花 token
  */
 window.__ModuleLoader__.load({
+  // id 必须是包名（见上第 2 条）。不要在顶层再声明变量：宿主会把多个 bundle 拼进同一个
+  // script 执行，顶层 const 会和别的插件撞名。名字只在 factory 里声明一次。
   id: 'dsh-env-doctor',
   factory: (require) => {
+    const PKG = 'dsh-env-doctor'
     const module = { exports: {} }
     const exports = module.exports
     const React = require('react')
@@ -192,7 +199,7 @@ window.__ModuleLoader__.load({
       }), 'dsh-env-doctor: panel')
     }
 
-    exports.name = 'dsh-env-doctor-client'
+    exports.name = PKG
     exports.inject = ['slots', 'locale']
     exports.apply = apply
     return module.exports
